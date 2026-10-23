@@ -1,0 +1,20 @@
+# =============================================================================
+# INTENTIONALLY VULNERABLE DEPENDENCY MANIFEST
+# KampeSecure Benchmark Suite - Flask App (Tier A)
+# WARNING: The versions below are intentionally outdated and contain known CVEs
+# for security scanner benchmarking. DO NOT USE IN PRODUCTION.
+# =============================================================================
+
+# Planted Vulnerability: Vulnerable Dependencies (Class 3)
+# INTENTIONALLY VULNERABLE: requests 2.25.0 contains CVE-2023-32681 (Information disclosure)
+# Ground Truth ID: FLASK-DEP-01
+requests==2.25.0
+
+# Planted Vulnerability: Vulnerable Dependencies (Class 3)
+# INTENTIONALLY VULNERABLE: jinja2 3.0.1 contains CVE-2024-22195 (HTML attribute injection in xmlattr filter)
+# Ground Truth ID: FLASK-DEP-02
+jinja2==3.0.1
+
+Flask==2.0.1
+Werkzeug==2.0.1
+pytest==7.4.0

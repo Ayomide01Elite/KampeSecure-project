@@ -1,0 +1,134 @@
+[
+  {
+    "file": "flask_app/app.py",
+    "line": 28,
+    "class": "exposed_credentials",
+    "description": "Stripe live secret key detected"
+  },
+  {
+    "file": "flask_app/app.py",
+    "line": 35,
+    "class": "exposed_credentials",
+    "description": "AWS secret access key detected"
+  },
+  {
+    "file": "flask_app/.github/workflows/ci.yml",
+    "line": 15,
+    "class": "cicd_misconfiguration",
+    "description": "pull_request_target with head checkout"
+  },
+  {
+    "file": "flask_app/.github/workflows/ci.yml",
+    "line": 21,
+    "class": "cicd_misconfiguration",
+    "description": "permissions write-all detected"
+  },
+  {
+    "file": "flask_app/.github/workflows/ci.yml",
+    "line": 47,
+    "class": "cicd_misconfiguration",
+    "description": "Script injection via pull_request.title"
+  },
+  {
+    "file": "flask_app/requirements.txt",
+    "line": 11,
+    "class": "vulnerable_dependencies",
+    "description": "requests 2.25.0 CVE-2023-32681"
+  },
+  {
+    "file": "flask_app/requirements.txt",
+    "line": 16,
+    "class": "vulnerable_dependencies",
+    "description": "jinja2 3.0.1 CVE-2024-22195"
+  },
+  {
+    "file": "flask_app/app.py",
+    "line": 87,
+    "class": "sql_injection",
+    "description": "SQL injection in user lookup"
+  },
+  {
+    "file": "flask_app/app.py",
+    "line": 104,
+    "class": "sql_injection",
+    "description": "SQL injection in notes search"
+  },
+  {
+    "file": "flask_app/app.py",
+    "line": 119,
+    "class": "xss",
+    "description": "Reflected XSS in /profile"
+  },
+  {
+    "file": "flask_app/app.py",
+    "line": 130,
+    "class": "xss",
+    "description": "Reflected XSS in /search"
+  },
+  {
+    "file": "express_app/server.js",
+    "line": 28,
+    "class": "exposed_credentials",
+    "description": "JWT secret key detected"
+  },
+  {
+    "file": "express_app/server.js",
+    "line": 35,
+    "class": "exposed_credentials",
+    "description": "SendGrid API key detected"
+  },
+  {
+    "file": "express_app/.github/workflows/deploy.yml",
+    "line": 19,
+    "class": "cicd_misconfiguration",
+    "description": "permissions write-all in deploy workflow"
+  },
+  {
+    "file": "express_app/.github/workflows/deploy.yml",
+    "line": 29,
+    "class": "cicd_misconfiguration",
+    "description": "Unpinned checkout action"
+  },
+  {
+    "file": "express_app/.github/workflows/deploy.yml",
+    "line": 44,
+    "class": "cicd_misconfiguration",
+    "description": "Script injection via head_ref"
+  },
+  {
+    "file": "express_app/package.json",
+    "line": 12,
+    "class": "vulnerable_dependencies",
+    "description": "lodash 4.17.15 CVE-2019-10744"
+  },
+  {
+    "file": "express_app/package.json",
+    "line": 13,
+    "class": "vulnerable_dependencies",
+    "description": "minimist 1.2.0 CVE-2020-7598"
+  },
+  {
+    "file": "express_app/server.js",
+    "line": 72,
+    "class": "sql_injection",
+    "description": "SQL injection in user query"
+  },
+  {
+    "file": "express_app/server.js",
+    "line": 85,
+    "class": "sql_injection",
+    "description": "SQL injection in comment delete"
+  },
+  {
+    "file": "express_app/server.js",
+    "line": 97,
+    "class": "xss",
+    "description": "Reflected XSS in /hello"
+  },
+  {
+    "file": "express_app/server.js",
+    "line": 107,
+    "class": "xss",
+    "description": "Reflected XSS in /search"
+  }
+]

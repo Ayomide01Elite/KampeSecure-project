@@ -1,0 +1,50 @@
+# =============================================================================
+# INTENTIONALLY MISCONFIGURED CI/CD WORKFLOW
+# KampeSecure Benchmark Suite - Flask App (Tier A)
+# WARNING: Deliberately misconfigured workflow for scanner benchmarking.
+# DO NOT USE THIS WORKFLOW CONFIGURATION IN REAL REPOSITORIES.
+# =============================================================================
+
+name: Flask CI Benchmark Pipeline
+
+# Planted Vulnerability: CI/CD Misconfiguration (Class 2)
+# INTENTIONALLY VULNERABLE: pull_request_target runs in context of base repository
+# with access to repository secrets, combined with checkout of untrusted pull request code.
+# Ground Truth ID: FLASK-CICD-01
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+# Planted Vulnerability: CI/CD Misconfiguration (Class 2)
+# INTENTIONALLY VULNERABLE: Overly permissive global permissions block granting write access to all scopes.
+# Ground Truth ID: FLASK-CICD-02
+permissions: write-all
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pull request code
+        uses: actions/checkout@v3
+        with:
+          # Insecure checkout of untrusted head commit under pull_request_target trigger
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Planted Vulnerability: CI/CD Misconfiguration (Class 2) - Script Injection
+      # INTENTIONALLY VULNERABLE: Direct interpolation of untrusted github.event.pull_request.title into bash command
+      # Allows arbitrary shell command execution via crafted PR title.
+      # Ground Truth ID: FLASK-CICD-03
+      - name: Log Pull Request Summary
+        run: |
+          echo "Processing PR #${{ github.event.pull_request.number }}: ${{ github.event.pull_request.title }}"
+
+      - name: Run test suite
+        run: python -m unittest discover -s tests

@@ -1,0 +1,44 @@
+# =============================================================================
+# INTENTIONALLY MISCONFIGURED CI/CD WORKFLOW
+# KampeSecure Benchmark Suite - Express App (Tier B)
+# WARNING: Deliberately misconfigured deployment workflow for scanner benchmarking.
+# DO NOT USE THIS WORKFLOW CONFIGURATION IN REAL REPOSITORIES.
+# =============================================================================
+
+name: Express Deployment Benchmark Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+# Planted Vulnerability: CI/CD Misconfiguration (Class 2)
+# INTENTIONALLY VULNERABLE: Overly broad permissions block granting write-all access to all tokens.
+# Ground Truth ID: EXPRESS-CICD-01
+permissions: write-all
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      # Planted Vulnerability: CI/CD Misconfiguration (Class 2)
+      # INTENTIONALLY VULNERABLE: Unpinned third-party action using mutable git branch tag rather than immutable commit SHA.
+      # Ground Truth ID: EXPRESS-CICD-02
+      - name: Checkout repository code
+        uses: actions/checkout@main
+
+      - name: Setup Node environment
+        uses: actions/setup-node@v3
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Planted Vulnerability: CI/CD Misconfiguration (Class 2) - Script Injection
+      # INTENTIONALLY VULNERABLE: Script injection via untrusted github.head_ref interpolation into shell command.
+      # Ground Truth ID: EXPRESS-CICD-03
+      - name: Notify Deployment Environment
+        run: |
+          echo "Deploying branch: ${{ github.head_ref }}"

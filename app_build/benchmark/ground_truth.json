@@ -1,0 +1,293 @@
+{
+  "version": "1.0.0",
+  "benchmark_name": "KampeSecure Benchmark Suite - Milestone 0 Ground Truth",
+  "generated_date": "2026-10-21",
+  "description": "Ground truth catalog of intentionally planted security vulnerabilities for scanner benchmark evaluation.",
+  "target_classes": [
+    "exposed_credentials",
+    "cicd_misconfiguration",
+    "vulnerable_dependencies",
+    "xss",
+    "sql_injection"
+  ],
+  "summary": {
+    "total_vulnerabilities": 22,
+    "class_counts": {
+      "exposed_credentials": 4,
+      "cicd_misconfiguration": 6,
+      "vulnerable_dependencies": 4,
+      "xss": 4,
+      "sql_injection": 4
+    },
+    "app_counts": {
+      "flask_app": 11,
+      "express_app": 11
+    }
+  },
+  "vulnerabilities": [
+    {
+      "id": "FLASK-CRED-01",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/app.py",
+      "line": 28,
+      "class": "exposed_credentials",
+      "pattern": "STRIPE_SECRET_KEY = \"sk_live_51Abcdefghijklmnopqrstuvwx9876543210ABC\"",
+      "description": "Hardcoded live Stripe secret key literal in source code",
+      "severity": "critical",
+      "recommended_tool": "gitleaks"
+    },
+    {
+      "id": "FLASK-CRED-02",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/app.py",
+      "line": 35,
+      "class": "exposed_credentials",
+      "pattern": "AWS_SECRET_ACCESS_KEY = \"AKIAIOSFODNN7EXAMPLE9876543210abcdefg\"",
+      "description": "Hardcoded AWS secret access key literal in source code",
+      "severity": "critical",
+      "recommended_tool": "gitleaks"
+    },
+    {
+      "id": "FLASK-CICD-01",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/.github/workflows/ci.yml",
+      "line": 15,
+      "class": "cicd_misconfiguration",
+      "pattern": "pull_request_target:",
+      "description": "pull_request_target trigger combined with checkout of untrusted pull request head commit",
+      "severity": "high",
+      "recommended_tool": "actionlint"
+    },
+    {
+      "id": "FLASK-CICD-02",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/.github/workflows/ci.yml",
+      "line": 21,
+      "class": "cicd_misconfiguration",
+      "pattern": "permissions: write-all",
+      "description": "Global overly broad write-all permissions in GitHub Actions workflow",
+      "severity": "high",
+      "recommended_tool": "actionlint"
+    },
+    {
+      "id": "FLASK-CICD-03",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/.github/workflows/ci.yml",
+      "line": 47,
+      "class": "cicd_misconfiguration",
+      "pattern": "echo \"Processing PR #${{ github.event.pull_request.number }}: ${{ github.event.pull_request.title }}\"",
+      "description": "Script injection via unescaped github.event.pull_request.title inside inline bash run block",
+      "severity": "high",
+      "recommended_tool": "actionlint"
+    },
+    {
+      "id": "FLASK-DEP-01",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/requirements.txt",
+      "line": 11,
+      "class": "vulnerable_dependencies",
+      "pattern": "requests==2.25.0",
+      "description": "Outdated requests version containing CVE-2023-32681 (Information disclosure)",
+      "severity": "medium",
+      "recommended_tool": "osv-scanner"
+    },
+    {
+      "id": "FLASK-DEP-02",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/requirements.txt",
+      "line": 16,
+      "class": "vulnerable_dependencies",
+      "pattern": "jinja2==3.0.1",
+      "description": "Outdated jinja2 version containing CVE-2024-22195 (Cross-site scripting via xmlattr filter)",
+      "severity": "medium",
+      "recommended_tool": "osv-scanner"
+    },
+    {
+      "id": "FLASK-SQLI-01",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/app.py",
+      "line": 87,
+      "class": "sql_injection",
+      "pattern": "query = f\"SELECT id, username, email, role FROM users WHERE username = '{username}'\"",
+      "description": "SQL injection via direct f-string variable interpolation in SELECT query",
+      "severity": "high",
+      "recommended_tool": "semgrep"
+    },
+    {
+      "id": "FLASK-SQLI-02",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/app.py",
+      "line": 104,
+      "class": "sql_injection",
+      "pattern": "query = f\"SELECT id, title, content FROM notes WHERE title LIKE '%{search_term}%'\"",
+      "description": "SQL injection via unsanitized search term formatting in LIKE clause",
+      "severity": "high",
+      "recommended_tool": "semgrep"
+    },
+    {
+      "id": "FLASK-XSS-01",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/app.py",
+      "line": 119,
+      "class": "xss",
+      "pattern": "html_content = f\"<html><body><h1>User Profile: {name}</h1></body></html>\"",
+      "description": "Reflected cross-site scripting rendering raw user query parameter into HTML response",
+      "severity": "high",
+      "recommended_tool": "semgrep"
+    },
+    {
+      "id": "FLASK-XSS-02",
+      "app": "flask_app",
+      "tier": "Tier A",
+      "file": "flask_app/app.py",
+      "line": 130,
+      "class": "xss",
+      "pattern": "html_content = f\"<div class='search-header'>Showing results for: {q}</div>\"",
+      "description": "Reflected cross-site scripting echoing unsanitized search term into DOM markup",
+      "severity": "high",
+      "recommended_tool": "semgrep"
+    },
+    {
+      "id": "EXPRESS-CRED-01",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/server.js",
+      "line": 28,
+      "class": "exposed_credentials",
+      "pattern": "const JWT_SECRET = \"sk_live_supersecret_jwt_signing_token_987654321\";",
+      "description": "Hardcoded live JWT signing secret key literal in application code",
+      "severity": "critical",
+      "recommended_tool": "gitleaks"
+    },
+    {
+      "id": "EXPRESS-CRED-02",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/server.js",
+      "line": 35,
+      "class": "exposed_credentials",
+      "pattern": "const SENDGRID_API_KEY = \"SG.deliberately_vulnerable_benchmark_token_abcdef1234567890\";",
+      "description": "Hardcoded SendGrid API key token literal in application code",
+      "severity": "critical",
+      "recommended_tool": "gitleaks"
+    },
+    {
+      "id": "EXPRESS-CICD-01",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/.github/workflows/deploy.yml",
+      "line": 19,
+      "class": "cicd_misconfiguration",
+      "pattern": "permissions: write-all",
+      "description": "Global permissions write-all granting broad token privileges in deployment workflow",
+      "severity": "high",
+      "recommended_tool": "actionlint"
+    },
+    {
+      "id": "EXPRESS-CICD-02",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/.github/workflows/deploy.yml",
+      "line": 29,
+      "class": "cicd_misconfiguration",
+      "pattern": "uses: actions/checkout@main",
+      "description": "Unpinned GitHub Action reference using mutable main branch tag instead of commit SHA",
+      "severity": "medium",
+      "recommended_tool": "actionlint"
+    },
+    {
+      "id": "EXPRESS-CICD-03",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/.github/workflows/deploy.yml",
+      "line": 44,
+      "class": "cicd_misconfiguration",
+      "pattern": "echo \"Deploying branch: ${{ github.head_ref }}\"",
+      "description": "Script injection via unescaped github.head_ref in shell execution step",
+      "severity": "high",
+      "recommended_tool": "actionlint"
+    },
+    {
+      "id": "EXPRESS-DEP-01",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/package.json",
+      "line": 12,
+      "class": "vulnerable_dependencies",
+      "pattern": "\"lodash\": \"4.17.15\"",
+      "description": "Outdated lodash dependency vulnerable to prototype pollution (CVE-2019-10744)",
+      "severity": "high",
+      "recommended_tool": "osv-scanner"
+    },
+    {
+      "id": "EXPRESS-DEP-02",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/package.json",
+      "line": 13,
+      "class": "vulnerable_dependencies",
+      "pattern": "\"minimist\": \"1.2.0\"",
+      "description": "Outdated minimist dependency vulnerable to prototype pollution (CVE-2020-7598)",
+      "severity": "medium",
+      "recommended_tool": "osv-scanner"
+    },
+    {
+      "id": "EXPRESS-SQLI-01",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/server.js",
+      "line": 72,
+      "class": "sql_injection",
+      "pattern": "const query = `SELECT id, username, email, role FROM users WHERE email = '${email}'`;",
+      "description": "SQL injection via raw template literal variable interpolation in user lookup query",
+      "severity": "high",
+      "recommended_tool": "semgrep"
+    },
+    {
+      "id": "EXPRESS-SQLI-02",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/server.js",
+      "line": 85,
+      "class": "sql_injection",
+      "pattern": "const query = \"DELETE FROM comments WHERE id = \" + commentId;",
+      "description": "SQL injection via raw string concatenation in DELETE SQL query",
+      "severity": "high",
+      "recommended_tool": "semgrep"
+    },
+    {
+      "id": "EXPRESS-XSS-01",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/server.js",
+      "line": 97,
+      "class": "xss",
+      "pattern": "res.send(\"<html><body><h1>Hello, \" + name + \"</h1></body></html>\");",
+      "description": "Reflected cross-site scripting concatenating user name into HTML response",
+      "severity": "high",
+      "recommended_tool": "semgrep"
+    },
+    {
+      "id": "EXPRESS-XSS-02",
+      "app": "express_app",
+      "tier": "Tier B",
+      "file": "express_app/server.js",
+      "line": 107,
+      "class": "xss",
+      "pattern": "res.send(\"<div class='search-results'>Search results for: \" + search + \"</div>\");",
+      "description": "Reflected cross-site scripting echoing search query directly into response markup",
+      "severity": "high",
+      "recommended_tool": "semgrep"
+    }
+  ]
+}
