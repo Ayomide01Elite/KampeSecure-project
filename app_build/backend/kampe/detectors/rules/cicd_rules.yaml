@@ -1,0 +1,28 @@
+rules:
+  - id: github-actions-write-all-permissions
+    languages: [yaml]
+    severity: ERROR
+    message: "Global overly broad write-all permissions detected in GitHub Actions workflow"
+    patterns:
+      - pattern-regex: '(?m)^\s*permissions:\s*write-all\b'
+
+  - id: github-actions-pull-request-target
+    languages: [yaml]
+    severity: ERROR
+    message: "pull_request_target trigger detected which runs with privileged repository context"
+    patterns:
+      - pattern-regex: '(?m)^\s*pull_request_target:'
+
+  - id: github-actions-unpinned-action
+    languages: [yaml]
+    severity: WARNING
+    message: "Unpinned third-party action using mutable git branch tag rather than immutable commit SHA"
+    patterns:
+      - pattern-regex: '(?m)^\s*uses:\s*actions\/[a-zA-Z0-9_\-]+@(main|master|latest)\b'
+
+  - id: github-actions-script-injection
+    languages: [yaml]
+    severity: ERROR
+    message: "Script injection via unescaped context expression inside inline shell execution"
+    patterns:
+      - pattern-regex: '\$\{\{\s*github\.(?:event\.(?:pull_request\.(?:title|body)|issue\.(?:title|body)|comment\.body)|head_ref)\s*\}\}'

@@ -1,0 +1,182 @@
+"""CI/CD Workflow Misconfiguration Detector.
+
+CONSTRAINTS:
+- Runs Semgrep with --metrics=off and local rule files only. Never --config auto.
+- Runs Actionlint for GitHub Actions syntax and security checks.
+- Targets only workflow files (.github/workflows/*.yml, *.yaml).
+"""
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Dict, List, Optional, Set, Tuple
+
+from kampe.detectors.base import BaseDetector, is_target_file
+from kampe.models import Finding, Severity, VulnerabilityClass
+
+
+RULES_DIR = Path(__file__).parent / "rules"
+DEFAULT_CICD_RULES = RULES_DIR / "cicd_rules.yaml"
+
+
+class CICDDetector(BaseDetector):
+    """Detects CI/CD workflow security misconfigurations via Actionlint and local Semgrep rules."""
+
+    def __init__(self, rules_path: Optional[str] = None) -> None:
+        super().__init__(name="cicd_detector")
+        self.rules_path = rules_path or str(DEFAULT_CICD_RULES)
+
+    def _collect_workflows(self, target_dir: str) -> List[str]:
+        """Find all workflow YAML files in target_dir."""
+        workflows: List[str] = []
+        target = Path(target_dir).resolve()
+        wf_dir = target / ".github" / "workflows"
+        if not wf_dir.exists():
+            return workflows
+
+        for entry in wf_dir.iterdir():
+            if entry.is_file() and entry.suffix.lower() in (".yml", ".yaml"):
+                workflows.append(str(entry))
+
+        return sorted(workflows)
+
+    def _run_semgrep(self, target_dir: str, workflows: List[str]) -> List[Finding]:
+        """Run Semgrep with local rules and --metrics=off.
+        
+        CRITICAL: Never uses --config auto.
+        """
+        findings: List[Finding] = []
+        if not workflows:
+            return findings
+
+        target_path = Path(target_dir).resolve()
+
+        cmd = [
+            "semgrep",
+            "--metrics=off",
+            "--config",
+            self.rules_path,
+            "--json",
+        ] + workflows
+
+        try:
+            res = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            raw_stdout = res.stdout.strip()
+            if not raw_stdout:
+                return findings
+
+            # Semgrep may output banner text before JSON; find start of JSON
+            json_start = raw_stdout.find("{")
+            if json_start == -1:
+                return findings
+
+            data = json.loads(raw_stdout[json_start:])
+            results = data.get("results", [])
+
+            for item in results:
+                file_path = item.get("path", "")
+                if os.path.isabs(file_path):
+                    rel_file = os.path.relpath(file_path, target_path)
+                else:
+                    rel_file = os.path.relpath(Path(file_path).resolve(), target_path)
+
+                start_info = item.get("start", {})
+                line_no = int(start_info.get("line", 1))
+                col_no = int(start_info.get("col", 1))
+
+                extra = item.get("extra", {})
+                message = extra.get("message", "CI/CD workflow misconfiguration detected")
+                raw_severity = extra.get("severity", "ERROR").upper()
+                sev = Severity.HIGH if raw_severity == "ERROR" else Severity.MEDIUM
+
+                findings.append(
+                    Finding(
+                        file=rel_file,
+                        line=line_no,
+                        col=col_no,
+                        vulnerability_class=VulnerabilityClass.CICD_MISCONFIGURATION,
+                        description=message,
+                        severity=sev,
+                        detector="semgrep_local",
+                        rule_id=item.get("check_id", "semgrep-cicd"),
+                    )
+                )
+        except Exception:
+            pass
+
+        return findings
+
+    def _run_actionlint(self, target_dir: str, workflows: List[str]) -> List[Finding]:
+        """Run Actionlint on workflow files."""
+        findings: List[Finding] = []
+        if not workflows:
+            return findings
+
+        target_path = Path(target_dir).resolve()
+
+        # Actionlint output format: file:line:col: message [kind]
+        actionlint_re = re.compile(r"^([^:]+):(\d+):(\d+):\s*(.*?)\s*\[([^\]]+)\]$")
+
+        for wf in workflows:
+            cmd = ["actionlint", "-format", "{{range $err := .}}{{$err.Filepath}}:{{$err.Line}}:{{$err.Column}}: {{$err.Message}} [{{$err.Kind}}]\n{{end}}", wf]
+            try:
+                res = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                output = res.stdout.strip()
+                for line in output.splitlines():
+                    match = actionlint_re.match(line.strip())
+                    if match:
+                        file_p, l_str, c_str, msg, kind = match.groups()
+                        rel_file = os.path.relpath(Path(file_p).resolve(), target_path)
+                        # We specifically track security relevant kinds (expression, action, runner)
+                        if kind in ("expression", "action", "runner") or "untrusted" in msg.lower():
+                            findings.append(
+                                Finding(
+                                    file=rel_file,
+                                    line=int(l_str),
+                                    col=int(c_str),
+                                    vulnerability_class=VulnerabilityClass.CICD_MISCONFIGURATION,
+                                    description=f"{msg} [{kind}]",
+                                    severity=Severity.HIGH if "untrusted" in msg.lower() else Severity.MEDIUM,
+                                    detector="actionlint",
+                                    rule_id=f"actionlint-{kind}",
+                                )
+                            )
+            except Exception:
+                pass
+
+        return findings
+
+    def scan(self, target_dir: str) -> List[Finding]:
+        """Scan all workflow files in target_dir using Actionlint and local Semgrep."""
+        workflows = self._collect_workflows(target_dir)
+        if not workflows:
+            return []
+
+        semgrep_findings = self._run_semgrep(target_dir, workflows)
+        actionlint_findings = self._run_actionlint(target_dir, workflows)
+
+        # Merge findings; prioritize semgrep findings and add unique actionlint findings
+        seen_locs: Set[Tuple[str, int, str]] = {
+            (f.file, f.line, f.vulnerability_class.value) for f in semgrep_findings
+        }
+
+        merged: List[Finding] = list(semgrep_findings)
+        for af in actionlint_findings:
+            key = (af.file, af.line, af.vulnerability_class.value)
+            if key not in seen_locs:
+                merged.append(af)
+                seen_locs.add(key)
+
+        return merged

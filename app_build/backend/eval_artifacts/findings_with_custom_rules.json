@@ -1,0 +1,92 @@
+[
+  {
+    "file": "flask_app/app.py",
+    "line": 28,
+    "class": "exposed_credentials",
+    "description": "Found a Stripe Access Token, posing a risk to payment processing services and sensitive financial data."
+  },
+  {
+    "file": "flask_app/app.py",
+    "line": 35,
+    "class": "exposed_credentials",
+    "description": "Generic AWS access key format detected"
+  },
+  {
+    "file": "flask_app/.github/workflows/ci.yml",
+    "line": 15,
+    "class": "cicd_misconfiguration",
+    "description": "pull_request_target trigger detected which runs with privileged repository context"
+  },
+  {
+    "file": "flask_app/.github/workflows/ci.yml",
+    "line": 21,
+    "class": "cicd_misconfiguration",
+    "description": "Global overly broad write-all permissions detected in GitHub Actions workflow"
+  },
+  {
+    "file": "flask_app/.github/workflows/ci.yml",
+    "line": 47,
+    "class": "cicd_misconfiguration",
+    "description": "Script injection via unescaped context expression inside inline shell execution"
+  },
+  {
+    "file": "flask_app/.github/workflows/ci.yml",
+    "line": 28,
+    "class": "cicd_misconfiguration",
+    "description": "the runner of \"actions/checkout@v3\" action is too old to run on GitHub Actions. update the action's version to fix this issue [action]"
+  },
+  {
+    "file": "flask_app/.github/workflows/ci.yml",
+    "line": 34,
+    "class": "cicd_misconfiguration",
+    "description": "the runner of \"actions/setup-python@v4\" action is too old to run on GitHub Actions. update the action's version to fix this issue [action]"
+  },
+  {
+    "file": "flask_app/.github/workflows/ci.yml",
+    "line": 46,
+    "class": "cicd_misconfiguration",
+    "description": "\"github.event.pull_request.title\" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details [expression]"
+  },
+  {
+    "file": "express_app/server.js",
+    "line": 28,
+    "class": "exposed_credentials",
+    "description": "Hardcoded credential or key literal assigned to variable in source code"
+  },
+  {
+    "file": "express_app/server.js",
+    "line": 35,
+    "class": "exposed_credentials",
+    "description": "Generic SendGrid API key detected by prefix format"
+  },
+  {
+    "file": "express_app/.github/workflows/deploy.yml",
+    "line": 19,
+    "class": "cicd_misconfiguration",
+    "description": "Global overly broad write-all permissions detected in GitHub Actions workflow"
+  },
+  {
+    "file": "express_app/.github/workflows/deploy.yml",
+    "line": 29,
+    "class": "cicd_misconfiguration",
+    "description": "Unpinned third-party action using mutable git branch tag rather than immutable commit SHA"
+  },
+  {
+    "file": "express_app/.github/workflows/deploy.yml",
+    "line": 44,
+    "class": "cicd_misconfiguration",
+    "description": "Script injection via unescaped context expression inside inline shell execution"
+  },
+  {
+    "file": "express_app/.github/workflows/deploy.yml",
+    "line": 32,
+    "class": "cicd_misconfiguration",
+    "description": "the runner of \"actions/setup-node@v3\" action is too old to run on GitHub Actions. update the action's version to fix this issue [action]"
+  },
+  {
+    "file": "express_app/.github/workflows/deploy.yml",
+    "line": 43,
+    "class": "cicd_misconfiguration",
+    "description": "\"github.head_ref\" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details [expression]"
+  }
+]
