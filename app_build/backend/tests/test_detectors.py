@@ -97,3 +97,80 @@ def test_cicd_detector_express(express_app_dir: Path):
     assert 19 in lines  # permissions: write-all
     assert 29 in lines  # unpinned actions/checkout@main
     assert 44 in lines  # script injection via github.head_ref
+
+
+def test_cross_tool_deduplication():
+    """Verify deduplication merges findings within 2 lines referencing same flaw."""
+    from kampe.detectors.base import deduplicate_cross_tool_findings
+    from kampe.models import Finding
+
+    f1 = Finding(
+        file=".github/workflows/ci.yml",
+        line=47,
+        vulnerability_class=VulnerabilityClass.CICD_MISCONFIGURATION,
+        description="Script injection via unescaped context expression inside inline shell execution",
+        detector="semgrep",
+        evidence=["semgrep"],
+    )
+    f2 = Finding(
+        file=".github/workflows/ci.yml",
+        line=46,
+        vulnerability_class=VulnerabilityClass.CICD_MISCONFIGURATION,
+        description='"github.event.pull_request.title" is potentially untrusted [expression]',
+        detector="actionlint",
+        evidence=["actionlint"],
+    )
+    merged = deduplicate_cross_tool_findings([f1, f2])
+    assert len(merged) == 1
+    assert "semgrep" in merged[0].evidence
+    assert "actionlint" in merged[0].evidence
+    assert merged[0].line == 47
+
+
+def test_scorer_tolerance_and_line_0():
+    """Verify line 0 matching is only allowed for vulnerable_dependencies and default tolerance is 2."""
+    import sys
+    benchmark_dir = Path(__file__).resolve().parents[2] / "benchmark"
+    if str(benchmark_dir) not in sys.path:
+        sys.path.insert(0, str(benchmark_dir))
+    from score import evaluate
+
+    gt = [
+        {"id": "DEP-01", "file": "req.txt", "line": 10, "class": "vulnerable_dependencies"},
+        {"id": "CRED-01", "file": "app.py", "line": 20, "class": "exposed_credentials"},
+    ]
+    # Line 0 dependency finding matches
+    res_dep = evaluate(gt, [{"file": "req.txt", "line": 0, "class": "vulnerable_dependencies"}], line_tolerance=2)
+    assert res_dep["summary"]["true_positives"] == 1
+    assert res_dep["details"]["matched"][0]["gt_id"] == "DEP-01"
+
+    # Line 0 credential finding DOES NOT match
+    res_cred = evaluate(gt, [{"file": "app.py", "line": 0, "class": "exposed_credentials"}], line_tolerance=2)
+    assert res_cred["summary"]["true_positives"] == 0
+
+    # Tolerance window of +/- 2 lines
+    res_tol = evaluate(gt, [{"file": "app.py", "line": 22, "class": "exposed_credentials"}], line_tolerance=2)
+    assert res_tol["summary"]["true_positives"] == 1
+    assert res_tol["details"]["matched"][0]["line_distance"] == 2
+
+    # Beyond tolerance window (3 lines) does not match
+    res_beyond = evaluate(gt, [{"file": "app.py", "line": 23, "class": "exposed_credentials"}], line_tolerance=2)
+    assert res_beyond["summary"]["true_positives"] == 0
+
+
+def test_maintenance_advisories_separation(flask_app_dir: Path):
+    """Verify actionlint runner too old warnings are moved to maintenance advisories."""
+    detector = CICDDetector()
+    findings = detector.scan(str(flask_app_dir))
+    advisories = detector.maintenance_advisories
+
+    # Advisories should contain the runner warnings
+    assert len(advisories) >= 2
+    for adv in advisories:
+        assert "runner" in adv.description.lower()
+        assert "too old" in adv.description.lower()
+
+    # None of the security findings should be runner too old warnings
+    for f in findings:
+        assert "runner of" not in f.description.lower()
+        assert "too old" not in f.description.lower()

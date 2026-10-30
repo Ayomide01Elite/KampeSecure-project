@@ -170,13 +170,26 @@ def parse_finding_fields(finding: dict) -> tuple:
     return normalize_path(file_path), line_num, normalize_class(raw_class), description
 
 
-def evaluate(ground_truth_list: list, findings_list: list, line_tolerance: int = 5) -> dict:
+def evaluate(ground_truth_list: list, findings_list: list, line_tolerance: int = 2) -> dict:
     """
     Perform evaluation of findings against ground truth.
     Returns detailed metrics dict.
     """
+    # Separate scorable findings from maintenance advisories
+    scorable_findings = []
+    maintenance_advisories = []
+    for f in findings_list:
+        if isinstance(f, dict) and (
+            f.get("type") == "maintenance_advisory"
+            or f.get("category") == "maintenance_advisory"
+            or f.get("class") == "maintenance_advisory"
+        ):
+            maintenance_advisories.append(f)
+        else:
+            scorable_findings.append(f)
+
     # Track status of ground truth entries
-    gt_matched = {}  # gt_id -> finding_index
+    gt_matched = {}  # gt_id -> {"finding_index": idx, "line_distance": dist}
     finding_matched = set()  # finding_index set
 
     # Match true positives
@@ -186,7 +199,7 @@ def evaluate(ground_truth_list: list, findings_list: list, line_tolerance: int =
         gt_line = gt["line"]
         gt_class = normalize_class(gt["class"])
 
-        for idx, finding in enumerate(findings_list):
+        for idx, finding in enumerate(scorable_findings):
             if idx in finding_matched:
                 continue
 
@@ -201,9 +214,22 @@ def evaluate(ground_truth_list: list, findings_list: list, line_tolerance: int =
                 continue
 
             # Check line tolerance (allow +/- tolerance)
-            # If line is 0 (file-level finding, e.g. dependency), match if file matches
-            if f_line == 0 or abs(f_line - gt_line) <= line_tolerance:
-                gt_matched[gt_id] = idx
+            # File-level matching (line 0) is allowed ONLY for vulnerable_dependencies class
+            line_matched = False
+            line_dist = 0
+            if f_line == 0:
+                if gt_class == "vulnerable_dependencies":
+                    line_matched = True
+                    line_dist = 0
+            elif abs(f_line - gt_line) <= line_tolerance:
+                line_matched = True
+                line_dist = abs(f_line - gt_line)
+
+            if line_matched:
+                gt_matched[gt_id] = {
+                    "finding_index": idx,
+                    "line_distance": line_dist,
+                }
                 finding_matched.add(idx)
                 break
 
@@ -215,16 +241,18 @@ def evaluate(ground_truth_list: list, findings_list: list, line_tolerance: int =
     for gt in ground_truth_list:
         gt_id = gt["id"]
         if gt_id in gt_matched:
-            f_idx = gt_matched[gt_id]
-            f_data = findings_list[f_idx]
+            m_info = gt_matched[gt_id]
+            f_idx = m_info["finding_index"]
+            f_data = scorable_findings[f_idx]
             true_positives.append({
                 "ground_truth": gt,
-                "finding": f_data
+                "finding": f_data,
+                "line_distance": m_info["line_distance"],
             })
         else:
             false_negatives.append(gt)
 
-    for idx, finding in enumerate(findings_list):
+    for idx, finding in enumerate(scorable_findings):
         if idx not in finding_matched:
             f_file, f_line, f_class, f_desc = parse_finding_fields(finding)
             false_positives.append({
@@ -302,7 +330,7 @@ def evaluate(ground_truth_list: list, findings_list: list, line_tolerance: int =
     return {
         "summary": {
             "total_ground_truth": total_gt,
-            "total_findings": len(findings_list),
+            "total_findings": len(scorable_findings),
             "true_positives": tp_count,
             "false_positives": fp_count,
             "false_negatives": fn_count,
@@ -310,13 +338,26 @@ def evaluate(ground_truth_list: list, findings_list: list, line_tolerance: int =
             "recall": round(recall, 4),
             "f1_score": round(f1, 4),
             "line_tolerance": line_tolerance,
+            "maintenance_advisories_count": len(maintenance_advisories),
         },
         "by_class": class_metrics,
         "by_app": app_metrics,
         "details": {
-            "matched": [{"gt_id": tp["ground_truth"]["id"], "class": tp["ground_truth"]["class"]} for tp in true_positives],
+            "matched": [
+                {
+                    "gt_id": tp["ground_truth"]["id"],
+                    "class": tp["ground_truth"]["class"],
+                    "file": tp["ground_truth"]["file"],
+                    "gt_line": tp["ground_truth"]["line"],
+                    "finding_line": parse_finding_fields(tp["finding"])[1],
+                    "line_distance": tp.get("line_distance", 0),
+                    "evidence": tp["finding"].get("evidence", [tp["finding"].get("detector")] if tp["finding"].get("detector") else []),
+                }
+                for tp in true_positives
+            ],
             "missed": [{"gt_id": fn["id"], "class": fn["class"], "file": fn["file"], "line": fn["line"]} for fn in false_negatives],
             "false_positives": false_positives,
+            "maintenance_advisories": maintenance_advisories,
         }
     }
 
@@ -359,6 +400,26 @@ def format_text_report(report: dict, verbose: bool = False) -> str:
         f_str = f"{m['f1_score']*100:.1f}%"
         lines.append(f"{app_name:<26} {m['ground_truth_total']:<5} {m['true_positives']:<5} {m['false_positives']:<5} {m['false_negatives']:<5} {p_str:<10} {r_str:<10} {f_str:<8}")
 
+    # Matches with line distance > 0
+    dist_matches = [m for m in report["details"].get("matched", []) if m.get("line_distance", 0) > 0]
+    lines.append("\nMatches with Line Distance > 0:")
+    if dist_matches:
+        for m in dist_matches:
+            evidence_str = f" [evidence: {', '.join(m['evidence'])}]" if m.get("evidence") else ""
+            lines.append(f"  - [{m['gt_id']}] {m['class']} at {m['file']}: GT line {m['gt_line']} vs Finding line {m['finding_line']} (distance: {m['line_distance']}){evidence_str}")
+    else:
+        lines.append("  (None — all matches have exact line distance 0)")
+
+    # Maintenance Advisories (displayed but not scored)
+    advisories = report["details"].get("maintenance_advisories", [])
+    if advisories:
+        lines.append("\nMaintenance Advisories (displayed but not scored):")
+        for adv in advisories:
+            adv_file = adv.get("file", "")
+            adv_line = adv.get("line", "")
+            adv_desc = adv.get("description", adv.get("message", ""))
+            lines.append(f"  - {adv_file}:{adv_line} {adv_desc}")
+
     if verbose and report["details"]["missed"]:
         lines.append("\nMissed Vulnerabilities (False Negatives):")
         for fn in report["details"]["missed"]:
@@ -388,8 +449,8 @@ def main():
     parser.add_argument(
         "--tolerance", "-t",
         type=int,
-        default=5,
-        help="Line number tolerance window (+/- lines, default: 5)"
+        default=2,
+        help="Line number tolerance window (+/- lines, default: 2)"
     )
     parser.add_argument(
         "--output", "-o",

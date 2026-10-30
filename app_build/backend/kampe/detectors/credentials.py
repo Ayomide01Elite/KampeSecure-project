@@ -19,7 +19,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from kampe.detectors.base import BaseDetector, collect_target_files, is_target_file
+from kampe.detectors.base import BaseDetector, collect_target_files, deduplicate_cross_tool_findings, is_target_file
 from kampe.models import Finding, Severity, VulnerabilityClass
 
 
@@ -133,10 +133,11 @@ class CredentialsDetector(BaseDetector):
                         vulnerability_class=VulnerabilityClass.EXPOSED_CREDENTIALS,
                         description=item.get("Description", "Exposed credential detected by Gitleaks"),
                         severity=Severity.CRITICAL,
-                        detector="gitleaks_default",
+                        detector="gitleaks",
                         rule_id=item.get("RuleID", "gitleaks"),
                         snippet=item.get("Match", ""),
                         raw_secret=secret,
+                        evidence=["gitleaks"],
                     )
                 )
         except Exception:
@@ -183,6 +184,7 @@ class CredentialsDetector(BaseDetector):
                                 rule_id=rule_id,
                                 snippet=line_content.strip(),
                                 raw_secret=secret_candidate,
+                                evidence=["custom_generic_rules"],
                             )
                             findings.append(finding)
                             existing_locs.add((rel_file, line_no))
@@ -198,7 +200,7 @@ class CredentialsDetector(BaseDetector):
         """
         gitleaks_findings = self._run_gitleaks(target_dir)
         if not self.use_custom_rules:
-            return gitleaks_findings
+            return deduplicate_cross_tool_findings(gitleaks_findings)
 
         custom_findings = self._run_custom_rules(target_dir, gitleaks_findings)
-        return gitleaks_findings + custom_findings
+        return deduplicate_cross_tool_findings(gitleaks_findings + custom_findings)

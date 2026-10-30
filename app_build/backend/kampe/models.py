@@ -41,14 +41,44 @@ class Finding(BaseModel):
     # In-memory only; excluded from JSON serialization
     raw_secret: Optional[str] = Field(default=None, exclude=True)
     mask_label: Optional[str] = None
+    evidence: List[str] = Field(default_factory=list)
 
     def to_benchmark_dict(self) -> Dict:
         """Serialize to the exact schema expected by benchmark score.py."""
-        return {
+        tools = list(self.evidence) if self.evidence else []
+        if not tools and self.detector:
+            clean_t = "semgrep" if "semgrep" in self.detector else ("actionlint" if "actionlint" in self.detector else ("gitleaks" if "gitleaks" in self.detector else self.detector))
+            tools = [clean_t]
+        d = {
             "file": self.file,
             "line": self.line,
             "class": self.vulnerability_class.value,
             "description": self.description,
+        }
+        if tools:
+            d["evidence"] = tools
+        return d
+
+
+class MaintenanceAdvisory(BaseModel):
+    """Represents a non-security maintenance advisory (e.g. runner too old)."""
+    model_config = ConfigDict(populate_by_name=True)
+
+    file: str
+    line: int
+    col: Optional[int] = None
+    description: str
+    tool: str = "actionlint"
+    category: str = "maintenance_advisory"
+
+    def to_dict(self) -> Dict:
+        return {
+            "file": self.file,
+            "line": self.line,
+            "col": self.col,
+            "description": self.description,
+            "tool": self.tool,
+            "category": self.category,
         }
 
 

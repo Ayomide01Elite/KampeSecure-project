@@ -13,8 +13,8 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from kampe.detectors.base import BaseDetector, is_target_file
-from kampe.models import Finding, Severity, VulnerabilityClass
+from kampe.detectors.base import BaseDetector, deduplicate_cross_tool_findings, is_target_file
+from kampe.models import Finding, MaintenanceAdvisory, Severity, VulnerabilityClass
 
 
 RULES_DIR = Path(__file__).parent / "rules"
@@ -27,6 +27,7 @@ class CICDDetector(BaseDetector):
     def __init__(self, rules_path: Optional[str] = None) -> None:
         super().__init__(name="cicd_detector")
         self.rules_path = rules_path or str(DEFAULT_CICD_RULES)
+        self.maintenance_advisories: List[MaintenanceAdvisory] = []
 
     def _collect_workflows(self, target_dir: str) -> List[str]:
         """Find all workflow YAML files in target_dir."""
@@ -104,8 +105,9 @@ class CICDDetector(BaseDetector):
                         vulnerability_class=VulnerabilityClass.CICD_MISCONFIGURATION,
                         description=message,
                         severity=sev,
-                        detector="semgrep_local",
+                        detector="semgrep",
                         rule_id=item.get("check_id", "semgrep-cicd"),
+                        evidence=["semgrep"],
                     )
                 )
         except Exception:
@@ -139,8 +141,23 @@ class CICDDetector(BaseDetector):
                     if match:
                         file_p, l_str, c_str, msg, kind = match.groups()
                         rel_file = os.path.relpath(Path(file_p).resolve(), target_path)
-                        # We specifically track security relevant kinds (expression, action, runner)
-                        if kind in ("expression", "action", "runner") or "untrusted" in msg.lower():
+
+                        # Move runner too old warnings out to maintenance advisories
+                        if ("runner" in msg.lower() and "too old" in msg.lower()) or kind == "runner":
+                            self.maintenance_advisories.append(
+                                MaintenanceAdvisory(
+                                    file=rel_file,
+                                    line=int(l_str),
+                                    col=int(c_str),
+                                    description=f"{msg} [{kind}]",
+                                    tool="actionlint",
+                                    category="maintenance_advisory",
+                                )
+                            )
+                            continue
+
+                        # We specifically track security relevant kinds (expression, action)
+                        if kind in ("expression", "action") or "untrusted" in msg.lower():
                             findings.append(
                                 Finding(
                                     file=rel_file,
@@ -151,6 +168,7 @@ class CICDDetector(BaseDetector):
                                     severity=Severity.HIGH if "untrusted" in msg.lower() else Severity.MEDIUM,
                                     detector="actionlint",
                                     rule_id=f"actionlint-{kind}",
+                                    evidence=["actionlint"],
                                 )
                             )
             except Exception:
@@ -160,6 +178,7 @@ class CICDDetector(BaseDetector):
 
     def scan(self, target_dir: str) -> List[Finding]:
         """Scan all workflow files in target_dir using Actionlint and local Semgrep."""
+        self.maintenance_advisories.clear()
         workflows = self._collect_workflows(target_dir)
         if not workflows:
             return []
@@ -167,16 +186,5 @@ class CICDDetector(BaseDetector):
         semgrep_findings = self._run_semgrep(target_dir, workflows)
         actionlint_findings = self._run_actionlint(target_dir, workflows)
 
-        # Merge findings; prioritize semgrep findings and add unique actionlint findings
-        seen_locs: Set[Tuple[str, int, str]] = {
-            (f.file, f.line, f.vulnerability_class.value) for f in semgrep_findings
-        }
-
-        merged: List[Finding] = list(semgrep_findings)
-        for af in actionlint_findings:
-            key = (af.file, af.line, af.vulnerability_class.value)
-            if key not in seen_locs:
-                merged.append(af)
-                seen_locs.add(key)
-
-        return merged
+        raw_findings = semgrep_findings + actionlint_findings
+        return deduplicate_cross_tool_findings(raw_findings)
