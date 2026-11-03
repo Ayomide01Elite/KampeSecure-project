@@ -30,17 +30,17 @@ class CICDDetector(BaseDetector):
         self.maintenance_advisories: List[MaintenanceAdvisory] = []
 
     def _collect_workflows(self, target_dir: str) -> List[str]:
-        """Find all workflow YAML files in target_dir."""
+        """Find workflow YAML files in every .github/workflows folder under target_dir."""
+        skip = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache"}
         workflows: List[str] = []
         target = Path(target_dir).resolve()
-        wf_dir = target / ".github" / "workflows"
-        if not wf_dir.exists():
-            return workflows
-
-        for entry in wf_dir.iterdir():
-            if entry.is_file() and entry.suffix.lower() in (".yml", ".yaml"):
-                workflows.append(str(entry))
-
+        for dirpath, dirnames, _files in os.walk(target):
+            dirnames[:] = [d for d in dirnames if d not in skip]
+            here = Path(dirpath)
+            if here.name == "workflows" and here.parent.name == ".github":
+                for entry in here.iterdir():
+                    if entry.is_file() and entry.suffix.lower() in (".yml", ".yaml"):
+                        workflows.append(str(entry))
         return sorted(workflows)
 
     def _run_semgrep(self, target_dir: str, workflows: List[str]) -> List[Finding]:

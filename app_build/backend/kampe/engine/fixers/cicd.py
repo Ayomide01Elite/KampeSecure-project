@@ -45,10 +45,6 @@ class CICDFixer:
             return None
 
         rel_path = finding.file.lstrip("/\\")
-        if rel_path.startswith("flask_app/"):
-            rel_path = rel_path[len("flask_app/"):]
-        elif rel_path.startswith("express_app/"):
-            rel_path = rel_path[len("express_app/"):]
 
         if not self.sandbox.file_exists(rel_path):
             return None
