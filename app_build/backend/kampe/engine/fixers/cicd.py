@@ -57,21 +57,21 @@ class CICDFixer:
         new_content = None
         fix_desc = ""
 
-        # 1. Overly broad permissions
-        if "permissions" in rule or "write-all" in desc or "write-all" in snippet or "write-all" in content:
-            new_content, fix_desc = self._fix_write_all_permissions(content)
-
-        # 2. Unpinned action
-        elif "unpinned" in rule or "mutable" in desc or "@main" in snippet or "@master" in snippet:
-            new_content, fix_desc = self._fix_unpinned_action(content, finding.line)
-
-        # 3. Script injection
-        elif "injection" in rule or "script injection" in desc or "unescaped" in desc:
+        # 1. Script injection
+        if "injection" in rule or "script injection" in desc or "unescaped" in desc or "expression" in rule or "actionlint-expression" in rule:
             new_content, fix_desc = self._fix_script_injection(content, finding.line)
 
-        # 4. Insecure pull_request_target trigger
+        # 2. Overly broad permissions
+        elif "permissions" in rule or "write-all" in desc or "write-all" in snippet:
+            new_content, fix_desc = self._fix_write_all_permissions(content)
+
+        # 3. Unpinned action (needs human in M1 - never invent a SHA)
+        elif "unpinned" in rule or "mutable" in desc or "@main" in snippet or "@master" in snippet:
+            return None
+
+        # 4. Insecure pull_request_target trigger (needs human in M1 - alters behavior)
         elif "pull_request_target" in rule or "pull_request_target" in desc or "pull_request_target" in snippet:
-            new_content, fix_desc = self._fix_pull_request_target(content)
+            return None
 
         # Fallback check based on content around finding.line
         if new_content is None:
@@ -156,53 +156,118 @@ class CICDFixer:
         base_indent = step_indent_match.group(1) if step_indent_match else "      "
         sub_indent = base_indent + "  "
 
-        # Check line and nearby lines for untrusted expressions
-        env_vars_to_add: Dict[str, str] = {}
-        modified = False
-
-        # Scan the step lines up to next step or job
-        step_end_idx = min(len(lines), target_idx + 8)
+        # Scan step lines until next step or next job
+        step_end_idx = len(lines)
         for idx in range(step_start_idx + 1, len(lines)):
-            if re.match(r'^\s*-\s+(?:name|run|uses):', lines[idx]) or re.match(r'^\s*[a-zA-Z0-9_\-]+:', lines[idx]) and len(lines[idx]) - len(lines[idx].lstrip()) <= len(base_indent) - 2:
+            if re.match(r'^\s*-\s+(?:name|run|uses):', lines[idx]):
+                step_end_idx = idx
+                break
+            if re.match(r'^\s*[a-zA-Z0-9_\-]+:', lines[idx]) and (len(lines[idx]) - len(lines[idx].lstrip())) <= (len(base_indent) - 2):
                 step_end_idx = idx
                 break
 
+        # Locate the run: block within this step
+        run_start_idx = -1
         for idx in range(step_start_idx, step_end_idx):
+            if re.match(rf'^{sub_indent}run:', lines[idx]):
+                run_start_idx = idx
+                break
+
+        if run_start_idx == -1:
+            return None, ""
+
+        # Determine extent of run block
+        run_line = lines[run_start_idx]
+        run_indent_match = re.match(r'^(\s*)', run_line)
+        run_indent_len = len(run_indent_match.group(1)) if run_indent_match else len(sub_indent)
+
+        run_end_idx = run_start_idx + 1
+        for idx in range(run_start_idx + 1, step_end_idx):
+            l = lines[idx]
+            if not l.strip():
+                continue
+            cur_indent = len(l) - len(l.lstrip())
+            if cur_indent <= run_indent_len:
+                break
+            run_end_idx = idx + 1
+
+        # Move each ${{ ... }} expression used inside run: script into env:
+        env_vars_to_add: Dict[str, str] = {}
+        modified = False
+        expr_pattern = re.compile(r'\$\{\{\s*([^}]+?)\s*\}\}')
+
+        def map_expr_to_var(expr: str) -> str:
+            clean = expr.strip()
+            KNOWN_MAP = {
+                "github.event.pull_request.title": "PR_TITLE",
+                "github.event.pull_request.number": "PR_NUMBER",
+                "github.event.pull_request.body": "PR_BODY",
+                "github.head_ref": "HEAD_REF",
+                "github.event.issue.title": "ISSUE_TITLE",
+                "github.event.issue.body": "ISSUE_BODY",
+                "github.event.comment.body": "COMMENT_BODY",
+            }
+            for k, v in KNOWN_MAP.items():
+                if k in clean:
+                    return v
+            s = clean
+            if s.startswith("github."):
+                s = s[7:]
+            if s.startswith("event."):
+                s = s[6:]
+            var = re.sub(r'[^a-zA-Z0-9_]+', '_', s).upper().strip('_')
+            return var or "CONTEXT_VAR"
+
+        for idx in range(run_start_idx, run_end_idx):
             line = lines[idx]
-            for pattern, env_var in UNTRUSTED_EXPRESSION_MAP:
-                if pattern.search(line):
-                    match_str = pattern.search(line).group(0)
-                    env_vars_to_add[env_var] = match_str
-                    # In shell commands, replace ${{ expr }} with $VAR_NAME
-                    lines[idx] = pattern.sub(f"${env_var}", line)
+            matches = list(expr_pattern.finditer(line))
+            if not matches:
+                continue
+
+            new_line = line
+            for match in matches:
+                expr_text = match.group(0)
+                inner_expr = match.group(1).strip()
+                var_name = map_expr_to_var(inner_expr)
+                env_vars_to_add[var_name] = expr_text
+
+                pos = new_line.find(expr_text)
+                if pos != -1:
+                    before = new_line[:pos]
+                    after = new_line[pos + len(expr_text):]
+                    quotes_before = before.count('"')
+                    quotes_after = after.count('"')
+                    if quotes_before % 2 == 1 and quotes_after % 2 == 1:
+                        replacement = f"${var_name}"
+                    else:
+                        replacement = f'"${var_name}"'
+                    new_line = before + replacement + after
                     modified = True
+
+            lines[idx] = new_line
 
         if not modified or not env_vars_to_add:
             return None, ""
 
         # Check if `env:` already exists in this step
         env_line_idx = -1
-        run_line_idx = -1
-        for idx in range(step_start_idx, step_end_idx):
+        for idx in range(step_start_idx, run_start_idx):
             if re.match(rf'^{sub_indent}env:', lines[idx]):
                 env_line_idx = idx
-            if re.match(rf'^{sub_indent}run:', lines[idx]):
-                run_line_idx = idx
+                break
 
         if env_line_idx != -1:
             # Append vars under existing env:
             insert_lines = [f"{sub_indent}  {k}: {v}\n" for k, v in env_vars_to_add.items()]
             lines[env_line_idx + 1:env_line_idx + 1] = insert_lines
-        elif run_line_idx != -1:
+        else:
             # Insert env: right before run:
             env_block = [f"{sub_indent}env:\n"]
             for k, v in env_vars_to_add.items():
                 env_block.append(f"{sub_indent}  {k}: {v}\n")
-            lines[run_line_idx:run_line_idx] = env_block
-        else:
-            return None, ""
+            lines[run_start_idx:run_start_idx] = env_block
 
-        return "".join(lines), "Moved untrusted context expressions into step-level environment variables."
+        return "".join(lines), "Moved context expressions used inside run: script into step-level environment variables."
 
     def _fix_pull_request_target(self, content: str) -> Tuple[Optional[str], str]:
         """Convert pull_request_target to pull_request trigger."""

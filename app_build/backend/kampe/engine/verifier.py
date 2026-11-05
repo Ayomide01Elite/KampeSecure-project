@@ -40,10 +40,11 @@ class StaticVerifier:
             Tuple of (is_verified: bool, details: str, tier_label: str)
         """
         rel_path = finding.file.lstrip("/\\")
-        if rel_path.startswith("flask_app/"):
-            rel_path = rel_path[len("flask_app/"):]
-        elif rel_path.startswith("express_app/"):
-            rel_path = rel_path[len("express_app/"):]
+        if not self.sandbox.file_exists(rel_path):
+            if rel_path.startswith("flask_app/"):
+                rel_path = rel_path[len("flask_app/"):]
+            elif rel_path.startswith("express_app/"):
+                rel_path = rel_path[len("express_app/"):]
 
         if finding.vulnerability_class == VulnerabilityClass.EXPOSED_CREDENTIALS:
             return self._verify_credentials(rel_path, finding)
@@ -57,15 +58,12 @@ class StaticVerifier:
         # 1. Run CredentialsDetector across sandbox
         new_findings = self.credentials_detector.scan(str(self.sandbox.root))
 
+        target_abs = self.sandbox.resolve_path(rel_path)
         # Check if any finding on rel_path at or near finding.line remains
         for f in new_findings:
-            f_rel = f.file.lstrip("/\\")
-            if f_rel.startswith("flask_app/"):
-                f_rel = f_rel[len("flask_app/"):]
-            elif f_rel.startswith("express_app/"):
-                f_rel = f_rel[len("express_app/"):]
+            f_abs = self.sandbox.resolve_path(f.file)
 
-            if f_rel == rel_path and abs(f.line - finding.line) <= 2:
+            if f_abs == target_abs and abs(f.line - finding.line) <= 2:
                 return (
                     False,
                     f"Credential re-scan failed: still detected at {f.file}:{f.line} ({f.description})",
@@ -104,14 +102,11 @@ class StaticVerifier:
         # 2. Run CICDDetector across sandbox
         new_findings = self.cicd_detector.scan(str(self.sandbox.root))
 
+        target_abs = self.sandbox.resolve_path(rel_path)
         for f in new_findings:
-            f_rel = f.file.lstrip("/\\")
-            if f_rel.startswith("flask_app/"):
-                f_rel = f_rel[len("flask_app/"):]
-            elif f_rel.startswith("express_app/"):
-                f_rel = f_rel[len("express_app/"):]
+            f_abs = self.sandbox.resolve_path(f.file)
 
-            if f_rel == rel_path and abs(f.line - finding.line) <= 2:
+            if f_abs == target_abs and abs(f.line - finding.line) <= 2:
                 rule_match = (
                     f.rule_id == finding.rule_id
                     or bool(finding.rule_id and finding.rule_id in (f.rule_id or ""))

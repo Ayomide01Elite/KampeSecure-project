@@ -9,7 +9,9 @@ CONSTRAINTS:
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -53,14 +55,21 @@ class CICDDetector(BaseDetector):
             return findings
 
         target_path = Path(target_dir).resolve()
+        semgrep_bin = shutil.which("semgrep") or str(Path(sys.executable).parent / "semgrep")
 
         cmd = [
-            "semgrep",
+            semgrep_bin,
             "--metrics=off",
+            "--disable-version-check",
             "--config",
             self.rules_path,
             "--json",
         ] + workflows
+
+        env = dict(os.environ)
+        env["HOME"] = "/tmp"
+        env["SEMGREP_ENABLE_VERSION_CHECK"] = "0"
+        env["SEMGREP_SEND_METRICS"] = "0"
 
         try:
             res = subprocess.run(
@@ -68,6 +77,7 @@ class CICDDetector(BaseDetector):
                 capture_output=True,
                 text=True,
                 check=False,
+                env=env,
             )
             raw_stdout = res.stdout.strip()
             if not raw_stdout:
