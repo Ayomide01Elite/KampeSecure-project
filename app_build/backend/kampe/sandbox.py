@@ -65,9 +65,23 @@ class Sandbox:
         return self.temp_dir
 
     def resolve_path(self, rel_path: str) -> Path:
-        """Resolve a relative path inside the sandbox."""
-        clean_rel = rel_path.lstrip("/\\")
-        return (self.root / clean_rel).resolve()
+        """Resolve a relative path inside the sandbox, rejecting any escape."""
+        root = self.root.resolve()
+        path = Path(rel_path)
+
+        if path.is_absolute():
+            resolved = path.resolve()
+        else:
+            resolved = (root / path).resolve()
+
+        try:
+            resolved.relative_to(root)
+        except ValueError:
+            raise ValueError(
+                f"Path traversal detected: '{rel_path}' escapes sandbox root '{root}'."
+            )
+
+        return resolved
 
     def read_text(self, rel_path: str) -> str:
         """Read file content from the sandbox."""
