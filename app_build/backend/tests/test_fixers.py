@@ -159,11 +159,9 @@ def test_cicd_fixer_unpinned_action():
                 rule_id="github-actions-unpinned-action",
             )
             plan = fixer.fix(finding)
-            assert plan is not None
-
-            patched = sandbox.read_text(".github/workflows/ci.yml")
-            assert "@main" not in patched
-            assert "actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1" in patched
+            # Unpinned actions need a human in M1: never invent a SHA.
+            assert plan is None
+            assert "actions/checkout@main" in sandbox.read_text(".github/workflows/ci.yml")
 
 
 def test_cicd_fixer_script_injection():
