@@ -37,10 +37,15 @@ class CICDDetector(BaseDetector):
         workflows: List[str] = []
         target = Path(target_dir).resolve()
         for dirpath, dirnames, _files in os.walk(target):
-            dirnames[:] = [d for d in dirnames if d not in skip]
+            dirnames[:] = [
+                d for d in dirnames
+                if d not in skip and not os.path.islink(os.path.join(dirpath, d))
+            ]
             here = Path(dirpath)
             if here.name == "workflows" and here.parent.name == ".github":
                 for entry in here.iterdir():
+                    if entry.is_symlink():
+                        continue
                     if entry.is_file() and entry.suffix.lower() in (".yml", ".yaml"):
                         workflows.append(str(entry))
         return sorted(workflows)

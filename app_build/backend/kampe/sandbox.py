@@ -36,6 +36,9 @@ class Sandbox:
         if self.temp_dir is not None and self.temp_dir.exists():
             return self.temp_dir
 
+        if self.source_dir.is_symlink():
+            raise ValueError(f"Source directory given to copytree must not be a symlink: {self.source_dir}")
+
         prefix = f"kampe_sandbox_{self.source_dir.name}_"
         temp_path = Path(tempfile.mkdtemp(prefix=prefix))
 
@@ -49,6 +52,7 @@ class Sandbox:
         shutil.copytree(
             self.source_dir,
             temp_path,
+            symlinks=True,
             dirs_exist_ok=True,
             ignore=_ignore,
         )
@@ -83,27 +87,49 @@ class Sandbox:
 
         return resolved
 
+    def is_symlink(self, rel_path: str) -> bool:
+        """Check if a path inside the sandbox is a symbolic link."""
+        clean_rel = rel_path.lstrip("/\\")
+        p = self.root / clean_rel
+        return p.is_symlink()
+
     def read_text(self, rel_path: str) -> str:
-        """Read file content from the sandbox."""
+        """Read file content from the sandbox. Rejects symlinks."""
+        if self.is_symlink(rel_path):
+            raise ValueError(f"Cannot read through symlink in sandbox: {rel_path}")
         target = self.resolve_path(rel_path)
+        if target.is_symlink():
+            raise ValueError(f"Cannot read through symlink in sandbox: {rel_path}")
         if not target.exists():
             raise FileNotFoundError(f"File not found in sandbox: {rel_path}")
         return target.read_text(encoding="utf-8", errors="replace")
 
     def write_text(self, rel_path: str, content: str) -> None:
-        """Write file content to the sandbox, creating parent dirs if needed."""
+        """Write file content to the sandbox, creating parent dirs if needed. Rejects symlinks."""
+        if self.is_symlink(rel_path):
+            raise ValueError(f"Cannot write through symlink in sandbox: {rel_path}")
         target = self.resolve_path(rel_path)
+        if target.is_symlink():
+            raise ValueError(f"Cannot write through symlink in sandbox: {rel_path}")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
 
     def file_exists(self, rel_path: str) -> bool:
-        """Check if a file exists in the sandbox."""
-        return self.resolve_path(rel_path).exists()
+        """Check if a regular non-symlink file exists in the sandbox."""
+        if self.is_symlink(rel_path):
+            return False
+        try:
+            target = self.resolve_path(rel_path)
+            return target.exists() and not target.is_symlink()
+        except ValueError:
+            return False
 
     def _snapshot_state(self) -> None:
         """Record initial content of all files in the sandbox to allow rollback."""
         self._initial_snapshots.clear()
         for p in self.root.rglob("*"):
+            if p.is_symlink():
+                continue
             if p.is_file():
                 rel = str(p.relative_to(self.root))
                 try:
@@ -113,8 +139,12 @@ class Sandbox:
 
     def rollback_file(self, rel_path: str) -> None:
         """Rollback a single file to its initial sandbox snapshot."""
+        if self.is_symlink(rel_path):
+            return
+        target = self.resolve_path(rel_path)
+        if target.is_symlink():
+            return
         clean_rel = rel_path.lstrip("/\\")
-        target = self.resolve_path(clean_rel)
         if clean_rel in self._initial_snapshots:
             target.write_text(self._initial_snapshots[clean_rel], encoding="utf-8")
         elif target.exists():
@@ -124,6 +154,8 @@ class Sandbox:
         """Rollback all files in the sandbox to initial snapshot."""
         # Remove newly created files
         for p in list(self.root.rglob("*")):
+            if p.is_symlink():
+                continue
             if p.is_file():
                 rel = str(p.relative_to(self.root))
                 if rel not in self._initial_snapshots:
@@ -131,7 +163,11 @@ class Sandbox:
 
         # Restore modified or deleted files
         for rel, content in self._initial_snapshots.items():
+            if self.is_symlink(rel):
+                continue
             target = self.resolve_path(rel)
+            if target.is_symlink():
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
 
@@ -140,11 +176,15 @@ class Sandbox:
         diff_lines: List[str] = []
 
         if rel_path:
+            if self.is_symlink(rel_path):
+                return ""
             files_to_check = [rel_path.lstrip("/\\")]
         else:
             # Check all files in snapshot plus any newly created files
             all_files: Set[str] = set(self._initial_snapshots.keys())
             for p in self.root.rglob("*"):
+                if p.is_symlink():
+                    continue
                 if p.is_file():
                     all_files.add(str(p.relative_to(self.root)))
             files_to_check = sorted(all_files)

@@ -121,10 +121,10 @@ def test_resolve_path_rejects_symlinks_pointing_outside():
                 with pytest.raises(ValueError, match="Path traversal detected"):
                     sandbox.resolve_path("escape_abs_link")
 
-                with pytest.raises(ValueError, match="Path traversal detected"):
+                with pytest.raises(ValueError, match="symlink|Path traversal detected"):
                     sandbox.read_text("escape_abs_link")
 
-                with pytest.raises(ValueError, match="Path traversal detected"):
+                with pytest.raises(ValueError, match="symlink|Path traversal detected"):
                     sandbox.write_text("escape_abs_link", "hacked")
 
                 # Relative symlink pointing outside
@@ -133,4 +133,93 @@ def test_resolve_path_rejects_symlinks_pointing_outside():
 
                 with pytest.raises(ValueError, match="Path traversal detected"):
                     sandbox.resolve_path("escape_rel_link")
+
+
+def test_symlink_outside_folder_contents_never_copied_into_sandbox():
+    """(a) Repro: a source folder containing a symlink to another temp folder holding private.txt.
+    Assert that outside contents never appear in the sandbox."""
+    with tempfile.TemporaryDirectory() as outside_dir, tempfile.TemporaryDirectory() as src_dir:
+        outside_path = Path(outside_dir)
+        private_file = outside_path / "private.txt"
+        private_file.write_text("TOP_SECRET_OUTSIDE_KEY = 'secret'\n", encoding="utf-8")
+
+        src_path = Path(src_dir)
+        (src_path / "app.py").write_text("print('app')\n", encoding="utf-8")
+        os.symlink(outside_path, src_path / "outside_symlink_dir")
+
+        with Sandbox(str(src_path)) as sandbox:
+            # Outside private.txt must never exist as a copied file inside sandbox
+            assert not (sandbox.root / "private.txt").exists()
+            assert not any(p.name == "private.txt" and not p.is_symlink() for p in sandbox.root.rglob("*"))
+            # Symlink itself is preserved as a link
+            assert (sandbox.root / "outside_symlink_dir").is_symlink()
+            assert sandbox.is_symlink("outside_symlink_dir")
+            assert not sandbox.file_exists("outside_symlink_dir")
+            with pytest.raises(ValueError, match="symlink"):
+                sandbox.read_text("outside_symlink_dir")
+            with pytest.raises(ValueError, match="symlink"):
+                sandbox.write_text("outside_symlink_dir", "hack")
+
+
+def test_symlink_pointing_inside_handled_without_error():
+    """(b) Assert a symlink pointing inside the repo is handled without error."""
+    with tempfile.TemporaryDirectory() as src_dir:
+        src_path = Path(src_dir)
+        target_file = src_path / "valid.py"
+        target_file.write_text("KEY = 100\n", encoding="utf-8")
+        os.symlink("valid.py", src_path / "link_internal.py")
+
+        with Sandbox(str(src_path)) as sandbox:
+            assert sandbox.is_symlink("link_internal.py")
+            assert not sandbox.file_exists("link_internal.py")
+
+        from kampe.engine.coordinator import EngineLoop
+        from kampe.engine.llm.mock import MockLLMProvider
+        engine = EngineLoop(llm_provider=MockLLMProvider())
+        result = engine.run(str(src_path))
+        assert result is not None
+
+
+def test_dangling_symlink_does_not_crash_scan():
+    """(c) Assert a dangling symlink doesn't crash the scan and outside dangling symlink is recorded as skipped."""
+    with tempfile.TemporaryDirectory() as src_dir:
+        src_path = Path(src_dir)
+        (src_path / "main.py").write_text("HELLO = 'world'\n", encoding="utf-8")
+        os.symlink("nonexistent_relative_file.py", src_path / "dangling_inside.py")
+        os.symlink("/tmp/nonexistent_outside_9999.py", src_path / "dangling_outside.py")
+
+        from kampe.engine.coordinator import EngineLoop
+        from kampe.engine.llm.mock import MockLLMProvider
+        engine = EngineLoop(llm_provider=MockLLMProvider())
+        result = engine.run(str(src_path))
+
+        assert result is not None
+        skipped_files = [f.file for f in result.skipped_findings]
+        assert any("dangling_outside.py" in f for f in skipped_files)
+        skipped_notes = [f.description for f in result.skipped_findings]
+        assert any("outside source repository" in note for note in skipped_notes)
+
+
+def test_repro_scan_records_skipped_finding_for_outside_symlink():
+    """Full scan on user repro asserts outside contents never appear and finding is recorded as skipped."""
+    with tempfile.TemporaryDirectory() as outside_dir, tempfile.TemporaryDirectory() as src_dir:
+        outside_path = Path(outside_dir)
+        private_file = outside_path / "private.txt"
+        private_file.write_text("SECRET_EXTERNAL\n", encoding="utf-8")
+
+        src_path = Path(src_dir)
+        (src_path / "app.py").write_text("print('safe')\n", encoding="utf-8")
+        os.symlink(outside_path, src_path / "outside_link_dir")
+
+        from kampe.engine.coordinator import EngineLoop
+        from kampe.engine.llm.mock import MockLLMProvider
+        engine = EngineLoop(llm_provider=MockLLMProvider())
+        result = engine.run(str(src_path))
+
+        assert result is not None
+        assert "SECRET_EXTERNAL" not in result.sandbox_diff
+        skipped_outside = [f for f in result.skipped_findings if "outside_link_dir" in f.file]
+        assert len(skipped_outside) == 1
+        assert "outside source repository" in skipped_outside[0].description
+
 

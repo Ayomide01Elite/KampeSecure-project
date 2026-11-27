@@ -12,6 +12,7 @@ Coordinates:
 6. Packaging.
 """
 
+import os
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,7 +25,7 @@ from kampe.engine.packager import Packager
 from kampe.engine.patcher import Patcher
 from kampe.engine.triage import TriageEngine
 from kampe.engine.verifier import StaticVerifier, TIER_C_LABEL
-from kampe.models import Finding, PRPackage, TriageVerdict
+from kampe.models import Finding, PRPackage, TriageVerdict, VulnerabilityClass
 from kampe.sandbox import Sandbox
 
 
@@ -62,11 +63,56 @@ class EngineLoop:
         """Execute the complete engine loop inside an isolated sandbox."""
         # 1. Ephemeral Sandbox Workspace: NEVER modify target_dir in place
         with Sandbox(target_dir) as sandbox:
+            # Audit untrusted symlinks in sandbox: record any symlink pointing outside source as skipped
+            symlink_skipped: List[Finding] = []
+            for p in list(sandbox.root.rglob("*")):
+                if p.is_symlink():
+                    is_outside = False
+                    target_note = ""
+                    try:
+                        target_note = str(os.readlink(p))
+                        resolved_target = p.resolve()
+                        is_inside_sandbox = False
+                        try:
+                            resolved_target.relative_to(sandbox.root.resolve())
+                            is_inside_sandbox = True
+                        except ValueError:
+                            pass
+
+                        is_inside_source = False
+                        try:
+                            resolved_target.relative_to(sandbox.source_dir.resolve())
+                            is_inside_source = True
+                        except ValueError:
+                            pass
+
+                        if not is_inside_sandbox and not is_inside_source:
+                            is_outside = True
+                    except (RuntimeError, OSError, ValueError):
+                        is_outside = True
+
+                    if is_outside:
+                        rel = str(p.relative_to(sandbox.root))
+                        note = f"Symlink target is outside source repository: {target_note}"
+                        symlink_skipped.append(
+                            Finding(
+                                file=rel,
+                                line=1,
+                                vulnerability_class=VulnerabilityClass.UNKNOWN,
+                                description=f"Untrusted symlink pointing outside source: {note}",
+                                detector="sandbox_symlink_audit",
+                                snippet=note,
+                            )
+                        )
+
             # 2. Run detectors if findings not provided
             if existing_findings is not None:
                 findings = list(existing_findings)
             else:
                 findings = run_all_detectors(str(sandbox.root), use_custom_credential_rules=True)
+
+            # Detectors and fixers must skip symlinks
+            findings = [f for f in findings if not sandbox.is_symlink(f.file)]
 
             # Register secrets in masker
             for f in findings:
@@ -80,7 +126,7 @@ class EngineLoop:
 
             verified_packages: List[PRPackage] = []
             report_only: List[Tuple[Finding, str]] = []
-            skipped: List[Finding] = []
+            skipped: List[Finding] = list(symlink_skipped)
             true_positives_count = 0
 
             for finding in findings:
@@ -139,7 +185,7 @@ class EngineLoop:
 
             return EngineResult(
                 target_repo=repo_name,
-                total_findings=len(findings),
+                total_findings=len(findings) + len(symlink_skipped),
                 triaged_true_positives=true_positives_count,
                 verified_fixes=verified_packages,
                 report_only_findings=report_only,

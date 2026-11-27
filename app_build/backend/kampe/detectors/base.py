@@ -79,10 +79,15 @@ def collect_target_files(root_dir: str) -> List[str]:
         return target_files
 
     for dirpath, dirnames, filenames in os.walk(root):
-        # Prune excluded directories in-place
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIR_PARTS]
+        # Prune excluded directories and directory symlinks in-place
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in EXCLUDED_DIR_PARTS and not os.path.islink(os.path.join(dirpath, d))
+        ]
         for f in filenames:
             full_path = os.path.join(dirpath, f)
+            if os.path.islink(full_path):
+                continue
             rel_path = os.path.relpath(full_path, root)
             if is_target_file(rel_path):
                 target_files.append(full_path)

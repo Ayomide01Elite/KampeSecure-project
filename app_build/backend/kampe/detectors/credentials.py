@@ -120,6 +120,10 @@ class CredentialsDetector(BaseDetector):
                 if os.path.isabs(rel_file):
                     rel_file = os.path.relpath(rel_file, target_path)
 
+                full_p = target_path / rel_file
+                if full_p.is_symlink():
+                    continue
+
                 # Skip non-target files (README, ground_truth, .env, etc.)
                 if not is_target_file(rel_file):
                     continue

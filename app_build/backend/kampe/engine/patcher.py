@@ -20,6 +20,8 @@ class Patcher:
 
     def apply_patch(self, finding: Finding) -> Optional[FixPlan]:
         """Apply patch for a given finding inside the sandbox workspace."""
+        if self.sandbox.is_symlink(finding.file):
+            return None
         if finding.vulnerability_class == VulnerabilityClass.EXPOSED_CREDENTIALS:
             return self.credentials_fixer.fix(finding)
         elif finding.vulnerability_class == VulnerabilityClass.CICD_MISCONFIGURATION:
